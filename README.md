@@ -34,6 +34,8 @@ Single-purpose pages:
 
 Instead of writing one job description, the recruiter describes a whole project in plain language. A small multi-agent pipeline (plain Python on top of Gemini, no agent framework) plans the team, works out what each role needs *for this project*, writes the job description, and reviews it for vague language and unrealistic requirements — revising until it passes. Progress streams to the page over Server-Sent Events, and each role has a **Description** tab and an **Explanation** tab giving the reasoning for why the role exists. Roles can be published individually from the same page.
 
+This pipeline began as a standalone prototype built on LangGraph, which is still available as a runnable CLI and UI in [RecruitManage](https://github.com/dhruvdesai18/RecruitManage).
+
 ### Tech stack
 
 - **Flask** — single backend app, server-rendered HTML + vanilla JS (no frontend framework), deployed on **Cloud Run** via Docker + gunicorn
