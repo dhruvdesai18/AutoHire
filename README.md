@@ -1,140 +1,263 @@
+
+<div align="center">
+
 # AutoHire
 
-An AI-driven resume screening and interview pipeline. A recruiter publishes a job and gets a shareable link. A candidate applies with just a resume — no other input. AutoHire parses it, scores it against the job description, and — if it passes — automatically emails the candidate a personalized "you've been shortlisted" message with a link to a timed assessment. The candidate answers each question with its own in-browser recording (2 tries, 90 seconds each, 30 minutes overall); AutoHire evaluates each answer directly against its question and advances or rejects the candidate.
+**AI-Powered Recruitment & Automated Candidate Assessment**
 
-Everything past "publish a job" runs with no human in the loop until the recruiter reviews the final evaluation.
+An end-to-end recruitment platform that automates hiring through intelligent resume screening, multi-agent workforce planning and AI-driven candidate evaluation.
 
-**Live:** https://autohire-568278938456.us-central1.run.app — deployed on Google Cloud Run. Recruiters sign in with Google and each get a private workspace; candidate-facing pages are open to anyone with a job's application link.
+![Python](https://img.shields.io/badge/Python-3776AB?style=flat-square&logo=python&logoColor=white)
+![Flask](https://img.shields.io/badge/Flask-000000?style=flat-square&logo=flask&logoColor=white)
+![Gemini](https://img.shields.io/badge/Gemini-886FBF?style=flat-square&logo=googlegemini&logoColor=white)
+![Google Cloud](https://img.shields.io/badge/Google_Cloud-4285F4?style=flat-square&logo=googlecloud&logoColor=white)
+![Firestore](https://img.shields.io/badge/Firestore-FFCA28?style=flat-square&logo=firebase&logoColor=black)
+![Docker](https://img.shields.io/badge/Docker-2496ED?style=flat-square&logo=docker&logoColor=white)
 
-## How it works
+[Live Application](https://autohire-568278938456.us-central1.run.app) · [RecruitManage](https://github.com/dhruvdesai18/RecruitManage)
 
-Single-purpose pages:
+</div>
 
-| Page | Who uses it | What it does |
-|---|---|---|
-| `/` | Recruiter (Google sign-in) | Publish a job, get a shareable application link, search and sort candidates per job (with resume, scores, and name), delete a job and all its data, trigger interview evaluation, resend a shortlist email that failed to send |
-| `/jobs/team-plan` | Recruiter (Google sign-in) | "Describe a project": describe what you're building and AI plans the team, drafts a reviewed job description for each role, and explains why each role is needed |
-| `/apply/<job_id>` | Candidate | See the job description (auto-formatted into sections), upload a resume — nothing else |
-| `/interview/<candidate_id>` | Candidate | A timed assessment: see instructions, start a 30-minute clock, record an answer to each question directly in the browser (2 tries, 90s each) — auto-submits whatever's recorded when time runs out |
+---
 
-### Pipeline
+## Overview
 
-1. **Publish a job** — recruiter enters a title + description (or generates one via *Describe a project*); Gemini reformats it into structured sections (Overview, Responsibilities, Requirements, etc.) for the candidate-facing page
-2. **Candidate applies** — resume uploaded to Cloud Storage
-3. **Parse resume** — Document AI extracts the raw text
-4. **Score against the job** — Gemini scores the resume 0-100 against the job description, also extracting the candidate's name and matched/missing skills
-5. **Gate** — below threshold → rejected (candidate sees a generic "thanks for applying" either way, never the score)
-6. **Generate interview prep** — Gemini extracts the candidate's email and writes 5 questions tailored to their specific experience and the job
-7. **Send shortlist email** — Gmail API sends a short, personalized email ("Hello \<Name\>, thanks for applying...") with a link to the candidate's assessment page and a 48-hour deadline (enforced server-side; set by `ASSESSMENT_WINDOW_HOURS`). The email can optionally be held back after applying (`SHORTLIST_EMAIL_DELAY_HOURS`, off by default); a Cloud Scheduler job sends the due ones. If the email can't be sent, the applicant still sees a normal confirmation and the candidate is flagged "Email not sent" on the dashboard, where the recruiter can resend it
-8. **Candidate completes the timed assessment** — records an answer to each question in-browser; partial completion is fine, whatever's recorded gets submitted
-9. **Evaluate** — Gemini scores each recorded answer directly against its specific question (no speaker-diarization guessing — every clip is unambiguously "the candidate's answer to question N"), factoring in any unanswered questions
-10. **Gate** — below threshold → rejected, above → advanced. Recruiter dashboard reflects the final status, both scores, and the candidate's name
+AutoHire simplifies recruitment by automating the entire candidate journey, from job publication to final assessment, while providing recruiters with a centralised decision-making dashboard.
 
-### Describe a project
+Candidates apply using only their resume. The system handles screening, shortlisting, communication and personalised assessments automatically.
 
-Instead of writing one job description, the recruiter describes a whole project in plain language. A small multi-agent pipeline (plain Python on top of Gemini, no agent framework) plans the team, works out what each role needs *for this project*, writes the job description, and reviews it for vague language and unrealistic requirements — revising until it passes. Progress streams to the page over Server-Sent Events, and each role has a **Description** tab and an **Explanation** tab giving the reasoning for why the role exists. Roles can be published individually from the same page.
+## Key Features
 
-This pipeline began as a standalone prototype built on LangGraph, which is still available as a runnable CLI and UI in [RecruitManage](https://github.com/dhruvdesai18/RecruitManage).
+| Feature | Description |
+| :--- | :--- |
+| AI Workforce Planning | Generate team structures and job descriptions from project requirements |
+| Resume Intelligence | Extract candidate information, score resumes and identify skill gaps |
+| Automated Shortlisting | Threshold-based screening and personalised email communication |
+| Candidate Assessment | Timed, browser-based audio assessments with tailored questions |
+| AI Evaluation | Question-level scoring and automated candidate progression |
+| Recruiter Dashboard | Manage roles, candidates, scores and decision history |
+| Secure Workspaces | Google authentication and isolated recruiter data |
 
-### Tech stack
+## Recruitment Pipeline
 
-- **Flask** — single backend app, server-rendered HTML + vanilla JS (no frontend framework), deployed on **Cloud Run** via Docker + gunicorn
-- **Cloud Storage** — resumes and per-question interview recordings
-- **Firestore** — job postings and candidate records/status (the source of truth the whole pipeline reads and writes)
-- **Document AI** — resume text extraction (OCR)
-- **Vertex AI (Gemini, via `google-genai`)** — resume scoring + name extraction, interview question generation, JD formatting, per-question answer evaluation
-- **Gmail API (OAuth)** — sending shortlist emails, credentials stored in **Secret Manager** in production
-- **Google Identity Services** — recruiter sign-in, verified server-side
-- **MediaRecorder API** — real-time in-browser audio recording on the candidate assessment page
-
-### Security
-
-- Recruiters sign in with Google (ID token verified server-side, signed-cookie session). Every job and candidate is owned by the recruiter who created it, and recruiter-only endpoints check ownership, so each recruiter only sees their own workspace
-- Candidate-facing pages (`/apply`, `/interview`) are intentionally open — no login, since candidates shouldn't need an account
-- Secrets (`.env`, `client_secret.json`, the Gmail OAuth `token.json`) are gitignored and never enter the repo; in production the Gmail token is injected via a Secret Manager volume mount, not baked into the container
-
-## Project structure
-
-```
-app/
-  main.py          Flask routes
-  clients.py       GCP client setup (Storage, Firestore, Document AI)
-  config.py        env-var based configuration
-  document_ai.py   resume text extraction
-  gemini.py        Gemini prompts (scoring, JD formatting, question generation, answer evaluation)
-  role_planner.py  the "Describe a project" multi-agent pipeline
-  gmail.py         OAuth + email sending
-  templates/       index.html (dashboard), team_plan.html, apply.html, interview.html, login.html
-  static/          style.css, app.js
-tests/             pytest suite (all cloud clients mocked)
-Dockerfile         Cloud Run container definition
+```mermaid
+flowchart TD
+    A[Project Requirements] --> B[AI Team Planning]
+    B --> C[Job Publication]
+    C --> D[Candidate Application]
+    D --> E[Resume Parsing]
+    E --> F[AI Screening]
+    F --> G{Screening Passed?}
+    G -->|Yes| H[Personalised Shortlist Email]
+    G -->|No| I[Rejected]
+    H --> J[Recorded Assessment]
+    J --> K[AI Evaluation]
+    K --> L{Assessment Passed?}
+    L -->|Yes| M[Advanced]
+    L -->|No| I
+    M --> N[Recruiter Dashboard]
+    I --> N
 ```
 
-## Setup
+## Application Preview
 
-1. Create a GCP project, enable billing, and enable these APIs: Vertex AI, Document AI, Cloud Storage, Firestore, Gmail, Secret Manager.
-2. Create a Cloud Storage bucket and a Firestore database (Native mode), same region for both.
-3. Create a Document AI **Document OCR** processor (region `us` or `eu`) — note its processor ID.
-4. Authenticate locally so the Google client libraries can call these APIs as you:
-   ```bash
-   gcloud auth application-default login
-   ```
-5. Set up Gmail OAuth: **APIs & Services → OAuth consent screen**, add yourself as a test user, then **Credentials → Create OAuth client ID → Desktop app**, download the JSON and save it as `client_secret.json` in the project root (gitignored — never commit this).
-6. Copy `.env.example` to `.env` and fill in your project ID, region, bucket name, Document AI processor ID, and a random `SECRET_KEY` (for session signing) and a `GOOGLE_OAUTH_CLIENT_ID` (a *Web application* OAuth client; add your local origin, e.g. `http://127.0.0.1:5000`, as an authorized JavaScript origin).
-7. Install dependencies:
-   ```bash
-   python -m venv venv
-   source venv/bin/activate
-   pip install -r requirements.txt
-   ```
-8. Run the app:
-   ```bash
-   python -m app.main
-   ```
-9. Open `http://127.0.0.1:5000/`, sign in with Google, publish a job, and try the flow. The first time an email is sent, a browser window opens asking you to approve Gmail access — after that it's silent (cached in `token.json`, also gitignored).
+### Recruiter Dashboard
 
-### Deploying to Cloud Run
+Manage job postings, candidate profiles, assessment scores and recruitment decisions from a single workspace.
+
+<div align="center">
+<img src="docs/screenshots/dashboard.png" width="100%" alt="Recruiter Dashboard">
+</div>
+
+### AI Workforce Planning
+
+Describe a project and let the multi-agent system determine the required roles, generate job descriptions and explain its recommendations.
+
+<div align="center">
+<img src="docs/screenshots/team-plan.png" width="49%" alt="AI Team Planning">
+<img src="docs/screenshots/team-plan-explanation.png" width="49%" alt="Role Explanation">
+</div>
+
+### Candidate Experience
+
+Resume-only applications and personalised, timed audio assessments without requiring candidate accounts.
+
+<div align="center">
+<img src="docs/screenshots/apply.png" width="45%" alt="Candidate Application">
+<img src="docs/screenshots/interview.png" width="45%" alt="Candidate Assessment">
+</div>
+
+<details>
+<summary><b>Google Authentication</b></summary>
+
+<br>
+
+<div align="center">
+<img src="docs/screenshots/login.png" width="60%" alt="Google Authentication">
+</div>
+
+</details>
+
+## Technology Stack
+
+| Layer | Technologies |
+| :--- | :--- |
+| Backend | Python, Flask, Gunicorn |
+| Frontend | HTML, CSS, JavaScript |
+| AI & LLMs | Gemini, Vertex AI, Multi-Agent Systems |
+| Document Processing | Google Document AI |
+| Database & Storage | Firestore, Google Cloud Storage |
+| Authentication | Google Identity Services |
+| Communication | Gmail API |
+| Infrastructure | Google Cloud Run, Docker, Secret Manager |
+| Testing | Pytest |
+
+## Getting Started
+
+<details>
+<summary><b>Installation & Configuration</b></summary>
+
+<br>
+
+### Prerequisites
+
+- Python
+- Google Cloud project with billing enabled
+- Google Cloud CLI
+- Gmail OAuth credentials
+
+Enable the following Google Cloud APIs:
+
+- Vertex AI
+- Document AI
+- Cloud Storage
+- Firestore
+- Gmail API
+- Secret Manager
+
+Create a Cloud Storage bucket, a Firestore database and a Document AI OCR processor.
+
+### Installation
 
 ```bash
-gcloud run deploy autohire --source . --region us-central1 \
-  --set-env-vars GCP_PROJECT_ID=...,GCS_BUCKET_NAME=...,SECRET_KEY=...,GOOGLE_OAUTH_CLIENT_ID=...,BASE_URL=https://your-service-url \
+git clone https://github.com/dhruvdesai18/AutoHire.git
+cd AutoHire
+
+python -m venv venv
+source venv/bin/activate
+
+pip install -r requirements.txt
+```
+
+### Configuration
+
+```bash
+gcloud auth application-default login
+cp .env.example .env
+```
+
+Configure the environment variables using `.env.example`.
+
+Create a Gmail Desktop OAuth client and save its credentials as `client_secret.json`. Configure a separate Web OAuth client for recruiter authentication.
+
+### Run Locally
+
+```bash
+python -m app.main
+```
+
+Open `http://127.0.0.1:5000`.
+
+</details>
+
+<details>
+<summary><b>Project Structure</b></summary>
+
+<br>
+
+```text
+AutoHire/
+├── app/
+│   ├── main.py
+│   ├── clients.py
+│   ├── config.py
+│   ├── document_ai.py
+│   ├── gemini.py
+│   ├── role_planner.py
+│   ├── gmail.py
+│   ├── templates/
+│   └── static/
+├── docs/
+│   └── screenshots/
+├── tests/
+├── Dockerfile
+├── requirements.txt
+└── .env.example
+```
+
+</details>
+
+<details>
+<summary><b>Cloud Deployment</b></summary>
+
+<br>
+
+The application is deployed on Google Cloud Run using Docker and Gunicorn.
+
+```bash
+gcloud run deploy autohire \
+  --source . \
+  --region us-central1 \
+  --set-env-vars GCP_PROJECT_ID=...,GCS_BUCKET_NAME=...,SECRET_KEY=...,GOOGLE_OAUTH_CLIENT_ID=...,BASE_URL=... \
   --set-secrets=/secrets/token.json=gmail-token:latest
 ```
-Store your local `token.json` in Secret Manager (`gcloud secrets create gmail-token --data-file=token.json`) so the deployed container never bundles it directly.
 
-## Status
+Gmail OAuth credentials are managed through Google Secret Manager.
 
-The full pipeline is built, deployed, and working end to end — publish, apply, screen, personalized email, real-time recorded assessment, evaluation, and a recruiter dashboard to manage it all.
+</details>
 
-Known limitation: while the Gmail OAuth app is in Google's "Testing" publishing status, its refresh token expires every 7 days and needs re-authenticating. Moving the consent screen to "In production" removes that limit. Until then, an expired token no longer breaks applications — shortlist emails just wait on the dashboard to be resent.
+<details>
+<summary><b>Security & Assessment Configuration</b></summary>
 
-## Demo
+<br>
 
-Screenshots of the live app. All candidate names, emails and scores shown are synthetic.
+- Server-side Google identity verification.
+- Recruiter-level data isolation and ownership validation.
+- Secure session management.
+- Environment-based configuration and secret management.
+- Candidate-facing application and assessment pages without account creation.
+- Configurable assessment availability window.
+- 30-minute assessment duration.
+- Two recording attempts per question, up to 90 seconds each.
+- Automatic submission of recorded answers when time expires.
 
-### Recruiter dashboard
-Roles on the left, candidates in the middle (searchable and sortable), and the selected candidate's profile on the right — scores, matched and missing skills, a summary, a recommendation, and the full decision trail.
+</details>
 
-<img src="docs/screenshots/dashboard.png" alt="Recruiter dashboard" width="900">
+<details>
+<summary><b>Known Limitations</b></summary>
 
-### Describe a project
-Describe a whole project in plain language. AI works out which roles it actually needs, drafts a reviewed job description for each one, and explains in plain terms why each role is needed.
+<br>
 
-<img src="docs/screenshots/team-plan.png" alt="Describe a project: generated roles with job descriptions" width="900">
+Gmail OAuth refresh tokens expire every seven days while the OAuth application remains in Google's Testing mode.
 
-<img src="docs/screenshots/team-plan-explanation.png" alt="Describe a project: the Explanation tab on each generated role" width="900">
+Failed shortlist emails can be resent directly from the recruiter dashboard without interrupting candidate applications.
 
-### Candidate application
-Candidates see the role and apply with just a resume — no account, no form.
+AI-generated scores and recommendations should be reviewed by recruiters before final hiring decisions.
 
-<img src="docs/screenshots/apply.png" alt="Candidate application page" width="560">
+</details>
 
-### Recorded assessment
-Shortlisted candidates get a timed, in-browser recorded assessment with tailored questions.
+## Related Project
 
-<img src="docs/screenshots/interview.png" alt="Recorded assessment page" width="560">
+[**RecruitManage**](https://github.com/dhruvdesai18/RecruitManage)
 
-### Sign in
-Recruiters sign in with Google and each get a private workspace.
+The original LangGraph-based multi-agent workforce planning and job description generation system, subsequently integrated into AutoHire.
 
-<img src="docs/screenshots/login.png" alt="Sign in with Google" width="560">
+---
+
+<div align="center">
+
+Developed by **[Dhruv Atul Desai](https://github.com/dhruvdesai18)**
+
+[Portfolio](https://dhruvdesai18.github.io/myportfolio/) · [LinkedIn](https://www.linkedin.com/in/dhruvatuldesai18/) · [GitHub](https://github.com/dhruvdesai18)
+
+</div>
